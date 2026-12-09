@@ -14,12 +14,8 @@ jobs:
         include:
           - os: windows-latest
             name: windows-x64
-            sep: ";"
-            ext: ".exe"
           - os: ubuntu-24.04
             name: linux-x64
-            sep: ":"
-            ext: ""
 
     runs-on: ${{ matrix.os }}
 
@@ -27,13 +23,35 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Locate SpotterX source
+        id: locate
+        shell: bash
+        run: |
+          if [ ! -f spotterx.py ]; then
+            zipfile=$(find . -maxdepth 2 -name "*.zip" | head -n 1 || true)
+            if [ -n "$zipfile" ]; then
+              python3 -m zipfile -e "$zipfile" .
+            fi
+          fi
+          entry=$(find . -name "spotterx.py" | head -n 1 || true)
+          if [ -z "$entry" ]; then
+            echo "ERROR: Could not find spotterx.py anywhere in the repository."
+            ls -la
+            exit 1
+          fi
+          srcdir=$(dirname "$entry")
+          echo "srcdir=$srcdir" >> "$GITHUB_OUTPUT"
+          echo "Found spotterx.py in: $srcdir"
+
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install dependencies and PyInstaller
+        shell: bash
         run: |
+          cd "${{ steps.locate.outputs.srcdir }}"
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           pip install pyinstaller PySide6 PySide6-Addons Pillow pyserial requests meshcore
@@ -41,6 +59,7 @@ jobs:
       - name: Build SpotterX with PyInstaller
         shell: bash
         run: |
+          cd "${{ steps.locate.outputs.srcdir }}"
           pyinstaller --noconfirm --clean --onedir --windowed \
             --name SpotterX \
             --paths . \
@@ -64,7 +83,6 @@ jobs:
             --hidden-import update_check \
             spotterx.py
 
-          # Copy runtime data files/folders alongside the executable if present
           for item in js8spotter.ico js8spotter.db.blank leaflet forms tiles_na tiles_dark_na; do
             if [ -e "$item" ]; then
               cp -r "$item" dist/SpotterX/
@@ -74,7 +92,7 @@ jobs:
       - name: Package build
         shell: bash
         run: |
-          cd dist
+          cd "${{ steps.locate.outputs.srcdir }}/dist"
           if [ "${{ runner.os }}" = "Windows" ]; then
             powershell -Command "Compress-Archive -Path SpotterX -DestinationPath SpotterX-${{ matrix.name }}.zip"
           else
@@ -86,5 +104,5 @@ jobs:
         with:
           name: SpotterX-${{ matrix.name }}
           path: |
-            dist/SpotterX-${{ matrix.name }}.zip
-            dist/SpotterX-${{ matrix.name }}.tar.gz
+            ${{ steps.locate.outputs.srcdir }}/dist/SpotterX-${{ matrix.name }}.zip
+            ${{ steps.locate.outputs.srcdir }}/dist/SpotterX-${{ matrix.name }}.tar.gz
