@@ -1,0 +1,90 @@
+name: Build SpotterX (Windows & Linux)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+            sep: ";"
+            ext: ".exe"
+          - os: ubuntu-24.04
+            name: linux-x64
+            sep: ":"
+            ext: ""
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install pyinstaller PySide6 PySide6-Addons Pillow pyserial requests meshcore
+
+      - name: Build SpotterX with PyInstaller
+        shell: bash
+        run: |
+          pyinstaller --noconfirm --clean --onedir --windowed \
+            --name SpotterX \
+            --paths . \
+            --collect-all PySide6 \
+            --collect-all meshcore \
+            --hidden-import PIL \
+            --hidden-import PIL.Image \
+            --hidden-import serial \
+            --hidden-import serial.tools.list_ports \
+            --hidden-import requests \
+            --hidden-import sqlite3 \
+            --hidden-import asyncio \
+            --hidden-import fcc_grid_lookup \
+            --hidden-import gps_service \
+            --hidden-import pmtiles_offline \
+            --hidden-import qt_aprs \
+            --hidden-import qt_expects \
+            --hidden-import qt_radio_actions \
+            --hidden-import qt_traffic_tools \
+            --hidden-import station_peripherals \
+            --hidden-import update_check \
+            spotterx.py
+
+          # Copy runtime data files/folders alongside the executable if present
+          for item in js8spotter.ico js8spotter.db.blank leaflet forms tiles_na tiles_dark_na; do
+            if [ -e "$item" ]; then
+              cp -r "$item" dist/SpotterX/
+            fi
+          done
+
+      - name: Package build
+        shell: bash
+        run: |
+          cd dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            powershell -Command "Compress-Archive -Path SpotterX -DestinationPath SpotterX-${{ matrix.name }}.zip"
+          else
+            tar -czf SpotterX-${{ matrix.name }}.tar.gz SpotterX
+          fi
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpotterX-${{ matrix.name }}
+          path: |
+            dist/SpotterX-${{ matrix.name }}.zip
+            dist/SpotterX-${{ matrix.name }}.tar.gz
